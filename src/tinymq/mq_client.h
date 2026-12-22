@@ -36,7 +36,13 @@ public:
     ClientEngine();
 
     // ---- settings (strings are not copied: keep them valid while connected)
-    void setProtocolVersion(uint8_t version) { connect_.version = version; }
+    // The code for 5.0 is linked only into sketches that ask for it here.
+    void setProtocolVersion(uint8_t version)
+    {
+        connect_.version = version;
+        if (version == kMqtt5)
+            v5_ = &kV5;
+    }
     uint8_t protocolVersion() const { return connect_.version; }
     void setClientId(const char *id) { connect_.clientId = Bytes(id); }
     void setKeepAlive(uint16_t seconds) { connect_.keepAlive = seconds; }
@@ -58,7 +64,12 @@ public:
     void onSuback(SubackHandler h, void *context = nullptr) { onSuback_ = h; onSubackCtx_ = context; }
     void onPublished(PublishedHandler h, void *context = nullptr) { onPublished_ = h; onPublishedCtx_ = context; }
     void onClosed(ClosedHandler h, void *context = nullptr) { onClosed_ = h; onClosedCtx_ = context; }
-    void onAuth(AuthHandler h, void *context = nullptr) { onAuth_ = h; onAuthCtx_ = context; }
+    void onAuth(AuthHandler h, void *context = nullptr)
+    {
+        onAuth_ = h;
+        onAuthCtx_ = context;
+        auth_ = &kAuth;
+    }
 
     // ---- transport side
     // The stream is open: send CONNECT. False if it could not be sent.
@@ -109,6 +120,35 @@ private:
         uint32_t msg;  // pool handle, kNull once PUBREC arrived
     };
 
+    // What only 5.0 needs (mq_client_v5.cpp). It is reached through these
+    // tables alone, set by setProtocolVersion() and by onAuth() /
+    // reauthenticate(), so the linker drops it from sketches without them.
+    // v5_ is set whenever connect_.version is kMqtt5.
+    struct V5 {
+        // The CONNECT properties into buf; false if they do not fit
+        bool (ClientEngine::*connectProps)(uint8_t *buf, size_t cap);
+        // Takes over what CONNACK's properties say; a reason code
+        uint8_t (ClientEngine::*connack)(Bytes props);
+        // Whether the sketch may send these with PUBLISH
+        bool (*sendable)(Bytes props);
+        // Checks a received PUBLISH's properties; a reason code
+        uint8_t (*received)(Bytes props);
+        // A Subscription Identifier property into buf
+        Bytes (*subscriptionId)(uint8_t *buf, size_t cap, uint32_t id);
+    };
+    struct Auth {
+        void (ClientEngine::*handle)(const FixedHeader &h, const uint8_t *body, size_t len);
+        bool (ClientEngine::*connack)(Bytes props);  // false: the handler gave up
+    };
+    static const V5 kV5;
+    static const Auth kAuth;
+    bool v5ConnectProps(uint8_t *buf, size_t cap);
+    uint8_t v5Connack(Bytes props);
+    static bool v5Sendable(Bytes props);
+    static uint8_t v5Received(Bytes props);
+    static Bytes v5SubscriptionId(uint8_t *buf, size_t cap, uint32_t id);
+    bool authConnack(Bytes props);
+
     bool send(const uint8_t *data, size_t len);
     bool sendPublish(uint32_t msg, uint16_t packetId, bool dup);
     bool sendAck(PacketType type, uint16_t packetId);
@@ -134,12 +174,13 @@ private:
     bool knowsQos2(uint16_t id) const;
 
     Link *link_ = nullptr;
+    const V5 *v5_ = nullptr;
+    const Auth *auth_ = nullptr;
     State state_ = State::Disconnected;
     Connect connect_;
     uint32_t connackTimeout_ = 10000;
     uint32_t sessionExpiry_ = 0;
     Bytes extraConnectProps_;
-    uint8_t connectProps_[TINYMQ_MAX_TOPIC_LEN + 64];
     uint16_t keepAlive_ = 0;
     char assigned_[TINYMQ_MAX_TOPIC_LEN + 1] = {0};
     uint16_t serverReceiveMax_ = 0xFFFF;

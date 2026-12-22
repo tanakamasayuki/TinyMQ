@@ -102,7 +102,14 @@ public:
     // Without this handler a CONNECT with an Authentication Method is
     // refused with kBadAuthenticationMethod. onAuthenticate() still runs
     // after enhanced authentication succeeded.
-    void onEnhancedAuth(EnhancedAuthHandler h, void *context = nullptr) { onEnhancedAuth_ = h; onEnhancedAuthCtx_ = context; }
+    void onEnhancedAuth(EnhancedAuthHandler h, void *context = nullptr)
+    {
+        onEnhancedAuth_ = h;
+        onEnhancedAuthCtx_ = context;
+#if TINYMQ_ENABLE_MQTT5
+        auth_ = h ? &kAuth : nullptr;
+#endif
+    }
     void onClient(ClientHandler h, void *context = nullptr) { onClient_ = h; onClientCtx_ = context; }
 
     // ---- listener side
@@ -240,6 +247,21 @@ private:
         uint32_t group;    // shared subscription group, kNull if not shared
         uint16_t groupLen;
     };
+
+    // Reached only through pointers that onEnhancedAuth() and
+    // setSysInterval() set, so the linker drops them from sketches that call
+    // neither.
+#if TINYMQ_ENABLE_MQTT5
+    struct Auth {
+        // CONNECT with an Authentication Method: runs the first step
+        void (Broker::*connect)(int conn, const uint8_t *body, size_t len, const Connect &cp, Bytes method);
+        void (Broker::*handle)(int conn, const FixedHeader &h, const uint8_t *body, size_t len);
+    };
+    static const Auth kAuth;
+    const Auth *auth_ = nullptr;
+    void authConnect(int conn, const uint8_t *body, size_t len, const Connect &cp, Bytes method);
+#endif
+    void (Broker::*publishSys_)() = nullptr;
 
     // strings in the pool
     uint32_t storeString(Bytes s);

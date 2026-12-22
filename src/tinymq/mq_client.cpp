@@ -45,22 +45,14 @@ bool ClientEngine::start(Link &link, uint32_t now)
     serverMaxPacket_ = 0xFFFFFFFF;
     serverMaxQos_ = 2;
     serverRetain_ = true;
-    connect_.props = Bytes();
-    if (connect_.version == kMqtt5) {
-        PropWriter w(connectProps_, sizeof(connectProps_));
-        if (sessionExpiry_)
-            w.u32(kSessionExpiryInterval, sessionExpiry_);
-        w.u16(kReceiveMaximum, TINYMQ_CLIENT_MAX_QOS2_IN);
-        w.u32(kMaximumPacketSize, sizeof(rx_));
-        w.copy(extraConnectProps_);
-        if (!w.ok()) {
-            state_ = State::WaitConnack;
-            close(kPacketTooLarge);
-            return false;
-        }
-        connect_.props = w.result();
+    uint8_t props[TINYMQ_MAX_TOPIC_LEN + 64];
+    if (connect_.version == kMqtt5 && !(this->*v5_->connectProps)(props, sizeof(props))) {
+        state_ = State::WaitConnack;
+        close(kPacketTooLarge);
+        return false;
     }
     size_t n = encodeConnect(tx_, sizeof(tx_), connect_);
+    connect_.props = Bytes();  // `props` ends here
     state_ = State::WaitConnack;
     connectSentAt_ = now;
     if (n == 0) {
@@ -167,8 +159,7 @@ int ClientEngine::publish(const char *topic, const uint8_t *payload, size_t len,
         return -1;
     if (connect_.version != kMqtt5)
         props = Bytes();
-    Property pr;
-    if (props.len && (checkProps(props, kInPublish) != kSuccess || findProp(props, kTopicAlias, pr) || findProp(props, kSubscriptionIdentifier, pr)))
+    if (props.len && !v5_->sendable(props))
         return -1;
     // the packet must fit what the server takes
     size_t size = 1 + 4 + 2 + t.len + (qos ? 2 : 0) + (connect_.version == kMqtt5 ? varintSize(props.len) + props.len : 0) + len;
@@ -238,11 +229,8 @@ int ClientEngine::subscribe(const char *filter, SubOptions o, uint32_t subscript
     Subscribe s;
     s.packetId = nextPacketId();
     uint8_t props[8];
-    if (subscriptionId) {
-        PropWriter w(props, sizeof(props));
-        w.varint(kSubscriptionIdentifier, subscriptionId);
-        s.props = w.result();
-    }
+    if (subscriptionId)
+        s.props = v5_->subscriptionId(props, sizeof(props), subscriptionId);
     // encoding moves `entries` forward within tx_ (Writer uses memmove)
     s.entries = Bytes(entry, (uint32_t)entryLen);
     size_t n = encodeSubscribe(tx_, sizeof(tx_), connect_.version, s);
@@ -327,78 +315,6 @@ bool ClientEngine::sendAck(PacketType type, uint16_t packetId)
     a.packetId = packetId;
     size_t n = encodeAck(tx_, sizeof(tx_), connect_.version, type, a);
     return send(tx_, n);
-}
-
-bool ClientEngine::authMethod(Bytes &method) const
-{
-    Property p;
-    if (!findProp(extraConnectProps_, kAuthenticationMethod, p))
-        return false;
-    method = p.data;
-    return true;
-}
-
-bool ClientEngine::reauthenticate(Bytes data)
-{
-    Bytes method;
-    if (state_ != State::Connected || connect_.version != kMqtt5 || !authMethod(method))
-        return false;
-    reauth_ = true;
-    return sendAuth(kReAuthenticate, data);
-}
-
-bool ClientEngine::sendAuth(uint8_t reason, Bytes data)
-{
-    Bytes method;
-    authMethod(method);
-    uint8_t buf[TINYMQ_MAX_TOPIC_LEN + TINYMQ_AUTH_DATA + 8];
-    PropWriter w(buf, sizeof(buf));
-    w.string(kAuthenticationMethod, method);
-    if (data.len)
-        w.string(kAuthenticationData, data);
-    if (!w.ok()) {
-        fail(kUnspecifiedError);
-        return false;
-    }
-    Disconnect a;
-    a.reason = reason;
-    a.props = w.result();
-    size_t n = encodeDisconnect(tx_, sizeof(tx_), kMqtt5, PacketType::Auth, a);
-    return send(tx_, n);
-}
-
-void ClientEngine::handleAuth(const FixedHeader &h, const uint8_t *body, size_t len)
-{
-    Disconnect a;
-    uint8_t r = decodeDisconnect(h, body, len, connect_.version, a);
-    if (r == kSuccess)
-        r = checkProps(a.props, kInAuth);
-    Property p;
-    Bytes ours;
-    Bytes method = findProp(a.props, kAuthenticationMethod, p) ? p.data : Bytes();
-    Bytes data = findProp(a.props, kAuthenticationData, p) ? p.data : Bytes();
-    // continue while connecting; continue or success while re-authenticating
-    bool expected = a.reason == kContinueAuthentication ? state_ == State::WaitConnack || reauth_
-                                                         : a.reason == kSuccess && reauth_;
-    if (r == kSuccess && (!authMethod(ours) || !method.equals(ours) || !expected))
-        r = kProtocolError;
-    if (r != kSuccess) {
-        fail(r);
-        return;
-    }
-    uint8_t reply[TINYMQ_AUTH_DATA];
-    size_t n = 0;
-    if (a.reason == kSuccess) {
-        reauth_ = false;
-        if (onAuth_ && !onAuth_(kSuccess, method, data, nullptr, 0, n, onAuthCtx_))
-            fail(kUnspecifiedError);
-        return;
-    }
-    if (!onAuth_ || !onAuth_(kContinueAuthentication, method, data, reply, sizeof(reply), n, onAuthCtx_) || n > sizeof(reply)) {
-        fail(kUnspecifiedError);
-        return;
-    }
-    sendAuth(kContinueAuthentication, Bytes(reply, (uint32_t)n));
 }
 
 void ClientEngine::close(uint8_t reason)
@@ -500,8 +416,8 @@ void ClientEngine::handlePacket(const FixedHeader &h, const uint8_t *body)
     if (state_ == State::WaitConnack) {
         if (h.type == PacketType::Connack)
             handleConnack(body, len);
-        else if (h.type == PacketType::Auth)
-            handleAuth(h, body, len);
+        else if (h.type == PacketType::Auth && auth_)
+            (this->*auth_->handle)(h, body, len);
         else
             close(kProtocolError);
         return;
@@ -535,7 +451,10 @@ void ClientEngine::handlePacket(const FixedHeader &h, const uint8_t *body)
         pingOutstanding_ = false;
         break;
     case PacketType::Auth:
-        handleAuth(h, body, len);
+        if (auth_)
+            (this->*auth_->handle)(h, body, len);
+        else
+            fail(kProtocolError);
         break;
     case PacketType::Disconnect: {
         Disconnect d;
@@ -558,7 +477,7 @@ void ClientEngine::handleConnack(const uint8_t *body, size_t len)
     Connack c;
     uint8_t r = decodeConnack(body, len, connect_.version, c);
     if (r == kSuccess && connect_.version == kMqtt5)
-        r = checkProps(c.props, kInConnack);
+        r = (this->*v5_->connack)(c.props);
     if (r != kSuccess) {
         close(r);
         return;
@@ -569,47 +488,10 @@ void ClientEngine::handleConnack(const uint8_t *body, size_t len)
         close(c.reason);
         return;
     }
-    if (connect_.version == kMqtt5) {
-        PropReader pr(c.props);
-        Property p;
-        while (pr.next(p)) {
-            switch (p.id) {
-            case kAssignedClientIdentifier: {
-                size_t n = p.data.len < sizeof(assigned_) - 1 ? p.data.len : sizeof(assigned_) - 1;
-                memcpy(assigned_, p.data.data, n);
-                assigned_[n] = 0;
-                break;
-            }
-            case kServerKeepAlive:
-                keepAlive_ = (uint16_t)p.value;
-                break;
-            case kReceiveMaximum:
-                serverReceiveMax_ = (uint16_t)p.value;
-                break;
-            case kMaximumPacketSize:
-                serverMaxPacket_ = p.value;
-                break;
-            case kMaximumQos:
-                serverMaxQos_ = (uint8_t)p.value;
-                break;
-            case kRetainAvailable:
-                serverRetain_ = p.value != 0;
-                break;
-            default:
-                break;
-            }
-        }
-    }
     state_ = State::Connected;
-    Bytes method;
-    if (connect_.version == kMqtt5 && authMethod(method)) {
-        Property p;
-        Bytes data = findProp(c.props, kAuthenticationData, p) ? p.data : Bytes();
-        size_t n = 0;
-        if (onAuth_ && !onAuth_(kSuccess, method, data, nullptr, 0, n, onAuthCtx_)) {
-            fail(kUnspecifiedError);
-            return;
-        }
+    if (auth_ && connect_.version == kMqtt5 && !(this->*auth_->connack)(c.props)) {
+        fail(kUnspecifiedError);
+        return;
     }
     if (!c.sessionPresent) {
         clearSession();  // the server has no session: neither do we
@@ -631,12 +513,8 @@ void ClientEngine::handlePublish(const FixedHeader &h, const uint8_t *body, size
 {
     Publish p;
     uint8_t r = decodePublish(h, body, len, connect_.version, p);
-    Property alias;
-    if (r == kSuccess && connect_.version == kMqtt5) {
-        r = checkProps(p.props, kInPublish);
-        if (r == kSuccess && findProp(p.props, kTopicAlias, alias))
-            r = kTopicAliasInvalid;  // we said Topic Alias Maximum 0
-    }
+    if (r == kSuccess && connect_.version == kMqtt5)
+        r = v5_->received(p.props);
     if (r == kSuccess && !validTopicName(p.topic))
         r = connect_.version == kMqtt5 ? kTopicNameInvalid : kMalformedPacket;
     if (r != kSuccess) {

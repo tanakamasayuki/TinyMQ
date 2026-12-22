@@ -70,9 +70,9 @@ With `TINYMQ_BROKER_POOL_BYTES` set to 0, the pool is allocated once by `begin(b
 | `TINYMQ_BRIDGE_QUEUE_BYTES` | 2048 | Room for QoS 1 / 2 messages kept while upstream is down (0: none kept) |
 | `TINYMQ_BRIDGE_MAX_QUEUED` | 16 | How many |
 
-**Preset**: `-DTINYMQ_PRESET_SMALL` makes the defaults smaller together, for boards whose network stack leaves little RAM (such as the CH32V307 with Ethernet). The number of connections and the largest packet stay; sessions become 8, subscriptions 32, retained messages 16, queued messages 16, incoming QoS 2 8, the pool 8192, MQTT-SN clients 4, registrations 32 and their area 2048. Each value can still be overridden with `-D`. On the CH32V307 (Flash / RAM 192K / 128K) the broker goes from 37.7 KB to 21.8 KB and the gateway from 10.2 KB to 7.3 KB.
+**Preset**: `-DTINYMQ_PRESET_SMALL` makes the defaults smaller together, for boards whose network stack leaves little RAM (such as the CH32V307 with Ethernet). It is already the default on CH32V; `-DTINYMQ_PRESET_SMALL=0` turns it off. The number of connections and the largest packet stay; sessions become 8, subscriptions 32, retained messages 16, queued messages 16, incoming QoS 2 8, the pool 8192, MQTT-SN clients 4, registrations 32 and their area 2048. Each value can still be overridden with `-D`. On the CH32V307 (Flash / RAM 192K / 128K) the broker goes from 37.7 KB to 21.8 KB and the gateway from 10.2 KB to 7.3 KB.
 
-The Arduino IDE has no place to pass `-D`. With arduino-cli, use `--build-property "compiler.cpp.extra_flags=-DTINYMQ_BROKER_MAX_CLIENTS=4"`; with PlatformIO, use `build_flags`. The settings apply to the whole library, so a `#define` in the sketch does not change them.
+On ESP32 and CH32V (core 0.36), a file named `build_opt.h` in the sketch folder with a line such as `-DTINYMQ_BROKER_MAX_CLIENTS=4` passes it, also in the Arduino IDE. With arduino-cli on any core, use `--build-property "compiler.cpp.extra_flags=-DTINYMQ_BROKER_MAX_CLIENTS=4"`; with PlatformIO, use `build_flags`. The settings apply to the whole library, so a `#define` in the sketch does not change them.
 
 ### Estimates
 
@@ -267,7 +267,7 @@ broker.onEnhancedAuth(onEnhancedAuth);
 
 - QoS 1 / 2 messages that were in flight are resent from the start after loading. QoS 1 may be duplicated. The state of QoS 2 messages being received and delayed wills are not saved
 - `onRetainedChange()` can trigger a save. Session changes (subscriptions, queues) are frequent, so saving at set intervals is the practical choice
-- When saving to flash, write a new file and then swap it in, so a reset during the save leaves the previous state ([`Esp32Persist`](../examples/Esp32Persist/README.md))
+- When saving to flash, write a new file and then swap it in, so a reset during the save leaves the previous state ([`BrokerPersist`](../examples/Broker/BrokerPersist/README.md))
 
 ## 11. Diagnosis
 

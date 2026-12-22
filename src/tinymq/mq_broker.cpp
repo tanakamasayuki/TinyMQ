@@ -85,8 +85,10 @@ void Broker::setSysInterval(uint32_t seconds)
 {
     sysInterval_ = seconds;
     sysLast_ = seconds_ - seconds;  // the first ones go out at the next poll()
-    if (seconds)
+    if (seconds) {
+        publishSys_ = &Broker::publishSys;
         return;
+    }
     for (uint32_t &r : retained_) {
         if (r == Pool::kNull)
             continue;
@@ -251,7 +253,7 @@ void Broker::poll(uint32_t now)
     reapBroken();
     if (sysInterval_ && seconds_ - sysLast_ >= sysInterval_) {
         sysLast_ = seconds_;
-        publishSys();
+        (this->*publishSys_)();
         reapBroken();
     }
     if (pendingFlush_) {
@@ -682,8 +684,8 @@ void Broker::handlePacket(int conn, const FixedHeader &h, const uint8_t *body)
 #if TINYMQ_ENABLE_MQTT5
         if (c.authConnect != Pool::kNull) {
             // in enhanced authentication: AUTH, or DISCONNECT to give up
-            if (h.type == PacketType::Auth) {
-                handleAuth(conn, h, body, h.remaining);
+            if (h.type == PacketType::Auth && auth_) {
+                (this->*auth_->handle)(conn, h, body, h.remaining);
             } else {
                 if (h.type != PacketType::Disconnect)
                     sendConnack(conn, kMqtt5, kProtocolError, false);
@@ -728,7 +730,10 @@ void Broker::handlePacket(int conn, const FixedHeader &h, const uint8_t *body)
         break;
 #if TINYMQ_ENABLE_MQTT5
     case PacketType::Auth:
-        handleAuth(conn, h, body, h.remaining);
+        if (auth_)
+            (this->*auth_->handle)(conn, h, body, h.remaining);
+        else
+            closeConn(conn, true, kProtocolError);
         break;
 #endif
     default:
@@ -769,34 +774,12 @@ void Broker::handleConnect(int conn, const uint8_t *body, size_t len, Bytes auth
     if (v5) {
 #if TINYMQ_ENABLE_MQTT5
         if (findProp(cp.props, kAuthenticationMethod, p) && c.authConnect == Pool::kNull) {
-            // enhanced authentication: CONNECT is kept until it succeeds
-            Bytes method = p.data;
-            Bytes data = findProp(cp.props, kAuthenticationData, p) ? p.data : Bytes();
-            uint8_t reason = kBadAuthenticationMethod;
-            if (onEnhancedAuth_ && method.len <= 64) {
-                c.authMethod = storeString(method);
-                c.authMethodLen = (uint16_t)method.len;
-                c.authConnect = pool_.alloc(len);
-                c.authConnectLen = (uint32_t)len;
-                if (c.authMethod == Pool::kNull || c.authConnect == Pool::kNull) {
-                    reason = kServerUnavailable;
-                } else {
-                    memcpy(pool_.ptr(c.authConnect), body, len);
-                    reason = authStep(conn, cp.clientId, method, data, false);
-                }
-            }
-            if (reason == kContinueAuthentication) {
-                sendAuth(conn, kContinueAuthentication, Bytes(authReply_, (uint32_t)authReplyLen_));
-                return;
-            }
-            if (reason != kSuccess) {
-                sendConnack(conn, c.version, reason, false);
+            if (auth_) {
+                (this->*auth_->connect)(conn, body, len, cp, p.data);
+            } else {
+                sendConnack(conn, c.version, kBadAuthenticationMethod, false);
                 closeConn(conn, false);
-                return;
             }
-            // done in one step: go on with the kept CONNECT
-            const uint8_t *kept = pool_.ptr(c.authConnect);
-            handleConnect(conn, kept, len, Bytes(authReply_, (uint32_t)authReplyLen_));
             return;
         }
 #endif
@@ -1226,6 +1209,39 @@ void Broker::handleDisconnect(int conn, const FixedHeader &h, const uint8_t *bod
 }
 
 #if TINYMQ_ENABLE_MQTT5
+const Broker::Auth Broker::kAuth = {&Broker::authConnect, &Broker::handleAuth};
+
+void Broker::authConnect(int conn, const uint8_t *body, size_t len, const Connect &cp, Bytes method)
+{
+    // CONNECT is kept until the authentication succeeds
+    Conn &c = conns_[conn];
+    Property p;
+    Bytes data = findProp(cp.props, kAuthenticationData, p) ? p.data : Bytes();
+    uint8_t reason = kBadAuthenticationMethod;
+    if (method.len <= 64) {
+        c.authMethod = storeString(method);
+        c.authMethodLen = (uint16_t)method.len;
+        c.authConnect = pool_.alloc(len);
+        c.authConnectLen = (uint32_t)len;
+        if (c.authMethod == Pool::kNull || c.authConnect == Pool::kNull) {
+            reason = kServerUnavailable;
+        } else {
+            memcpy(pool_.ptr(c.authConnect), body, len);
+            reason = authStep(conn, cp.clientId, method, data, false);
+        }
+    }
+    Bytes reply(authReply_, (uint32_t)authReplyLen_);
+    if (reason == kContinueAuthentication) {
+        sendAuth(conn, kContinueAuthentication, reply);
+    } else if (reason != kSuccess) {
+        sendConnack(conn, c.version, reason, false);
+        closeConn(conn, false);
+    } else {
+        // done in one step: go on with the kept CONNECT
+        handleConnect(conn, pool_.ptr(c.authConnect), len, reply);
+    }
+}
+
 void Broker::handleAuth(int conn, const FixedHeader &h, const uint8_t *body, size_t len)
 {
     Conn &c = conns_[conn];

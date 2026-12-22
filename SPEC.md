@@ -154,7 +154,7 @@ For small chips, so **features are chosen in steps at build time** (`TINYMQ_SN_C
 | 1 | CONNECT, REGISTER, PUBLISH QoS 0 / 1, SUBSCRIBE, PINGREQ, retransmission |
 | 2 (default) | the above + QoS 2, will, sleep, gateway discovery |
 
-The default is 2 because the Arduino IDE makes `-D` hard to pass, and the linker drops the functions a sketch never calls at any level; a lower level shrinks what `update()` pulls in and the buffers.
+The default is 2 because not every core has a way to pass `-D` from the Arduino IDE, and the linker drops the functions a sketch never calls at any level; a lower level shrinks what `update()` pulls in and the buffers.
 
 - Procedures (connect, register, subscribe, QoS 1 / 2 publish) wait for the answer (blocking). Without one they resend every Tretry (PUBLISH with DUP) and give up after Nretry. Messages in flight are not copied and kept, so the RAM is the buffers and the topic table. Messages arriving meanwhile go to the callback.
 - A hook called while waiting (`onIdle()`) keeps other work (such as a broker on the same board) running.
@@ -195,7 +195,7 @@ Two levels: build-time macros (override with `-D`, in `src/tinymq/mq_config.h`) 
 
 - Table sizes: connections, sessions, subscriptions, retained messages, queued and in-flight messages per session, incoming QoS 2, topic aliases, MQTT-SN clients and registrations, bridge topic maps
 - Buffers: `TINYMQ_MAX_PACKET`, `TINYMQ_BROKER_RX_BUFFER`, the pool (`TINYMQ_BROKER_POOL_BYTES`; 0 allocates it once in `begin()`)
-- Preset: `TINYMQ_PRESET_SMALL` (the same connections and largest packet, smaller tables and pool; values in the advanced guide §2)
+- Preset: `TINYMQ_PRESET_SMALL` (the same connections and largest packet, smaller tables and pool; values in the advanced guide §2). It is the default on CH32V
 - Features: `TINYMQ_ENABLE_MQTT5`, `TINYMQ_ENABLE_SHARED_SUB`, `TINYMQ_ENABLE_QOS2_DELIVERY`, `TINYMQ_SN_CLIENT_LEVEL`
 
 The planned `TINYMQ_ENABLE_SN` / `TINYMQ_ENABLE_BRIDGE` / `TINYMQ_ENABLE_PERSISTENT_SESSION` and the like were not added: MQTT-SN, bridges and persistence are dropped by the linker when unused. `$SYS` is not implemented yet.

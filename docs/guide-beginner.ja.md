@@ -1,242 +1,371 @@
 # 初心者ガイド
 
-[English](guide-beginner.md) | [README](../README.ja.md) | [上級者ガイド](guide-advanced.ja.md)
+[English](guide-beginner.md) | [README](../README.ja.md) | [サンプル一覧](../examples/README.ja.md) | [上級者ガイド](guide-advanced.ja.md)
 
-ESP32 を MQTT のクライアントにして PC のブローカーとつなぐところから始め、ESP32 をブローカーにして、小さなマイコンを MQTT-SN でつなぐところまで進みます。
+メッセージキューや MQTT を使ったことがない人のためのガイドです。「そもそも何のためのものか」から始めて、PC だけで試し、ボードから送り、ボードで受け取り、最後はボードを中心役(ブローカー)にします。
 
-## 1. MQTT と TinyMQ
+1. [メッセージを「預けて配る」という考え方](#1-メッセージを預けて配るという考え方)
+2. [どんなことができるか](#2-どんなことができるか)
+3. [MQTT の言葉](#3-mqtt-の言葉)
+4. [PC にブローカーを用意する](#4-pc-にブローカーを用意する)
+5. [ボードから送る](#5-ボードから送る)
+6. [ボードで受け取る](#6-ボードで受け取る)
+7. [困りごとから選ぶ機能](#7-困りごとから選ぶ機能)
+8. [ボードをブローカーにする](#8-ボードをブローカーにする)
+9. [小さな機器を参加させる(MQTT-SN)](#9-小さな機器を参加させるmqtt-sn)
+10. [安全のために](#10-安全のために)
+11. [うまくいかないとき](#11-うまくいかないとき)
 
-MQTT は、**ブローカー**を真ん中に置いてメッセージをやり取りする仕組みです。
+## 1. メッセージを「預けて配る」という考え方
 
-- 送る側は**トピック**(`sensors/room1/temp` のような名前)を付けて **publish** します
-- 受け取りたい側は、トピックを指定して **subscribe**(購読)しておきます
-- ブローカーは、届いたメッセージを、そのトピックを購読しているクライアント全員に配ります
+部屋の温度計の値を、画面に出したいとします。いちばん素直なのは、温度計が画面の機器に直接送ることです。
 
-送る側と受け取る側は、お互いを知らなくてかまいません。購読では `+`(1 階層)と `#`(それ以下すべて)のワイルドカードが使えます。`sensors/+/temp` は `sensors/room1/temp` に、`sensors/#` は `sensors` の下すべてに当てはまります。
-
-TinyMQ には次の部品があります。
-
-| 部品 | 役割 |
-|---|---|
-| `TinyMQClient` | MQTT クライアント(TCP) |
-| `TinyMQBroker` | MQTT ブローカー |
-| `TinyMQSnListener` | ブローカーに付ける MQTT-SN のゲートウェイ(UDP) |
-| `TinyMQClientSn` | MQTT-SN クライアント(UDP)。小さなマイコン向け |
-| `TinyMQBridge` | ブローカーから上流のブローカーへのブリッジ |
-
-MQTT-SN は、MQTT を UDP で小さな機器に使うための規格です。トピック名の代わりに 2 バイトの ID を使うので、パケットが小さく、TCP がなくても動きます。
-
-## 2. 用意するもの
-
-- ESP32 のボード(ESP32-S3 などでも同じ)と Arduino IDE または Arduino CLI。arduino-esp32 3.3 以降
-- PC(Linux、macOS、Windows)。MQTT ブローカーの mosquitto を入れます
-- 後半で使うなら、Ethernet 付きの CH32V(CH32V307 など)
-
-## 3. TinyMQ を入れる
-
-ライブラリのフォルダに置きます。
-
-```sh
-cd ~/Arduino/libraries      # Windows なら ドキュメント\Arduino\libraries
-git clone https://github.com/tanakamasayuki/TinyMQ
+```
+温度計 ──→ 画面
 ```
 
-Arduino IDE を再起動すると、「ファイル → スケッチ例 → TinyMQ」にサンプルが出ます。
+ところが、使ううちに困ってきます。
+
+- スマホでも見たくなると、温度計のプログラムを書き換えて、送り先を増やすことになる
+- 画面の機器のアドレスが変わると、届かなくなる
+- 画面の電源が切れていると、温度計が待たされたり、エラーになったりする
+
+そこで、間に**仲介役**を置きます。温度計は「温度は 21.5 度」と仲介役に預けるだけ。知りたい機器は、仲介役に「温度が来たら教えて」と頼んでおきます。
+
+```
+温度計 ──預ける──→ 仲介役 ──配る──→ 画面
+                          └─配る──→ スマホ
+```
+
+こうすると、温度計は、誰がいくつ受け取っているかを知らなくて済みます。スマホを足しても、画面を外しても、温度計のプログラムは変わりません。
+
+このように、メッセージを仲介役に預けて受け渡す仕組みを、広く**メッセージング**や**メッセージキュー**と呼びます。
+
+### 「キュー」と「publish / subscribe」
+
+厳密には、よく似た 2 つの形があります。
+
+| 形 | 1 つのメッセージを受け取るのは | たとえると |
+|---|---|---|
+| キュー(待ち行列) | 並んで待つ誰か **1 人**。処理されるまで列に残る | 窓口の順番待ち |
+| publish / subscribe | 頼んでおいた **全員**。いない人の分は、ふつう残らない | 館内放送、新聞の購読 |
+
+この後に使う **MQTT** は、後の publish / subscribe です。ただし、必要なら「いない間の分を預かる」「何人かで手分けする」というキューのような使い方もできます([7 章](#7-困りごとから選ぶ機能))。
+
+### ふだんの Web(HTTP)との違い
+
+| | HTTP | MQTT |
+|---|---|---|
+| 動き方 | 聞きに行くと、答えが返る | 起きたときに、向こうから届く |
+| 新しい値を知るには | 何度も聞きに行く | 待っていればよい |
+| 接続 | 用があるたびにつなぐことが多い | つないだままにする |
+| 向いているもの | ページやファイルを取ってくる | 小さな値を、すぐに、何度も、何台にも |
+
+大きなファイルや、過去のデータの検索には向きません。MQTT のブローカーは、メッセージを配る役で、データベースではありません。
+
+## 2. どんなことができるか
+
+| やりたいこと | 流れ |
+|---|---|
+| 温度や電力を集めて、画面やグラフに出す | センサー → ブローカー → 画面、記録するプログラム |
+| スマホや PC から、照明やモーターを動かす | スマホ → ブローカー → ボード |
+| 人が来たら、いくつもの機器に一度に知らせる | 人感センサー → ブローカー → 照明、チャイム、スマホ |
+| 機器が動いているか見張る | 機器が消えると、ブローカーが知らせる |
+| 電池で動くセンサーを使う | 起きて、送って、すぐ眠る |
+| いくつもの現場をまとめる | 現場のブローカー → 本部のブローカー |
+
+Home Assistant や Node-RED をはじめ、MQTT を話せるソフトやサービスはたくさんあります。同じブローカーにつなげば、自作のボードと組み合わせられます。
+
+## 3. MQTT の言葉
+
+| 言葉 | 意味 |
+|---|---|
+| **ブローカー** | 仲介役。すべてのメッセージがここを通る |
+| **クライアント** | ブローカーにつなぐもの。ボードも、PC のプログラムも、スマホも |
+| **publish** | メッセージを送ること |
+| **subscribe**(購読) | 「このトピックが来たら教えて」と頼んでおくこと |
+| **トピック** | メッセージの宛名。`home/living/temp` のように `/` で区切る |
+| **ペイロード** | メッセージの中身。文字でも数でもバイト列でもよい |
+
+1 つのクライアントが、送る側と受け取る側の両方になれます。
+
+### トピックの付け方
+
+トピックは、前もって登録しておく必要はありません。使いたい名前で送れば、それがトピックになります。大きな分類から小さな分類へ並べると、まとめて購読しやすくなります。
+
+```
+home/living/temp
+home/living/humidity
+home/kitchen/temp
+```
+
+購読するときは、まとめて指定する記号(ワイルドカード)が使えます。
+
+| 購読 | 当てはまるもの |
+|---|---|
+| `home/living/temp` | それだけ |
+| `home/+/temp` | `home/living/temp` と `home/kitchen/temp`(`+` は 1 階層ぶん何でも) |
+| `home/#` | `home` の下すべて(`#` は最後にだけ書ける) |
+
+大文字と小文字は区別されます。先頭に `/` は付けません。
 
 ## 4. PC にブローカーを用意する
 
-mosquitto を入れます。
+まず、ボードを使わずに PC だけで試します。ブローカーには、よく使われている **mosquitto** を使います。
 
 ```sh
 sudo apt install mosquitto mosquitto-clients   # Debian / Ubuntu
 brew install mosquitto                          # macOS
 ```
 
-mosquitto 2.0 以降は、既定では自分の PC からの接続しか受け付けません。ほかの機器から入れるように、設定ファイル(例 `tinymq.conf`)を作ります。
+Windows では、[mosquitto のサイト](https://mosquitto.org/download/)のインストーラーを使います。
+
+後でボードからもつなげるように、`tinymq.conf` という設定ファイルを作ります(何も指定しないと、この PC の中からしかつなげません)。
 
 ```
 listener 1883
 allow_anonymous true
 ```
 
-これは試すためだけの設定です(誰でも接続できます)。起動します。
+> `allow_anonymous true` は、誰でもつなげる設定です。自宅などの閉じたネットワークで、試す間だけ使ってください。
+
+起動します。このウィンドウは開いたままにします。
 
 ```sh
 mosquitto -c tinymq.conf -v
 ```
 
-もう 1 つ端末を開いて、すべてのトピックを見張っておきます。
+「アドレスは使用中」という意味のエラーが出たら、インストールしたときに mosquitto がもう動き始めています。Linux なら `sudo systemctl stop mosquitto` で止めてから、もう一度起動します。
+
+### PC の中で、送って、受け取る
+
+別のウィンドウで、受け取る側を動かします。`home/` の下を全部購読します。
 
 ```sh
-mosquitto_sub -h localhost -t '#' -v
+mosquitto_sub -h localhost -t 'home/#' -v
 ```
 
-## 5. ESP32 をクライアントにする
+さらに別のウィンドウから送ります。
 
-スケッチ例の [`Esp32Client`](../examples/Esp32Client/README.ja.md) を開き、次を書き換えます。
+```sh
+mosquitto_pub -h localhost -t home/living/temp -m 21.5
+```
+
+受け取る側に `home/living/temp 21.5` と出れば成功です。受け取る側をもう 1 つ開いて、両方に届くことも見てください。送る側のコマンドは変わりません。これが publish / subscribe です。
+
+ボードを使うときも、この 2 つのコマンドが確認の道具になります。
+
+## 5. ボードから送る
+
+### 用意するもの
+
+- 次のどれかのボード
+  - Wi-Fi: ESP32、ESP32-S3 など(arduino-esp32 3.x)、Raspberry Pi Pico W / Pico 2 W(arduino-pico)
+  - Ethernet: ESP32-P4、CH32V307
+- Arduino IDE か Arduino CLI
+- 4 章の PC。ボードと同じネットワークにつなぎます
+
+### TinyMQ を入れる
+
+Arduino のライブラリのフォルダに置いて、Arduino IDE を起動し直します。
+
+```sh
+cd ~/Arduino/libraries      # Windows なら ドキュメント\Arduino\libraries
+git clone https://github.com/tanakamasayuki/TinyMQ
+```
+
+「ファイル → スケッチ例 → TinyMQ」に、`Client`、`Broker`、`MqttSn` の 3 つに分かれてサンプルが出ます。どれも、機能を 1 つずつ見せる短いものです。ボードが違っても、同じスケッチを使います。
+
+### 最初のサンプル
+
+「Client → [`ClientPublish`](../examples/Client/ClientPublish/README.ja.md)」を開き、先頭の 3 行を自分のものに替えます。
 
 ```cpp
 static const char *kWifiSsid = "your-ssid";
 static const char *kWifiPass = "your-passphrase";
-static const IPAddress kBroker(192, 168, 1, 10);   // PC のアドレス
+static const char *kBroker = "192.168.1.10";   // mosquitto を動かしている PC のアドレス
 ```
 
-書き込んでシリアルモニタ(115200 bps)を開くと、次のように出ます。
+PC のアドレスは、Linux なら `ip addr`、macOS なら `ifconfig`、Windows なら `ipconfig` で調べます。`localhost` と書くとボード自身のことになるので、使えません。
 
-```
-TinyMQ Esp32Client
-Local IP: 192.168.1.50
-connected
-```
-
-`mosquitto_sub` の端末に、5 秒ごとにカウンタが出ます。
-
-```
-tinymq/status online
-tinymq/counter 0
-tinymq/counter 1
-```
-
-PC からボードへ送ってみます。
+書き込む前に、PC で待ち受けておきます。
 
 ```sh
-mosquitto_pub -h localhost -t tinymq/cmd -m hello
+mosquitto_sub -h localhost -t 'tinymq/#' -v
 ```
 
-シリアルに `received tinymq/cmd: hello` と出れば成功です。
+ボードに書き込むと、5 秒ごとに届きます。
 
-### スケッチの中身
+```
+tinymq/count 0
+tinymq/count 1
+```
+
+### 中身を読む
+
+MQTT に関わるのは、これだけです。
 
 ```cpp
-WiFiClient net;              // TCP の接続(TLS なら WiFiClientSecure)
-TinyMQClient mqtt(net);
+NetworkClient net;             // ふつうの TCP の通信路
+TinyMQClient mqtt(net);        // その上で MQTT を話す
 
+// setup() の中
 mqtt.setServer(kBroker, 1883);
-mqtt.setClientId("esp32-client");   // ブローカーの中で一意な名前
-mqtt.onMessage(onMessage);          // 届いたときに呼ばれる関数
-mqtt.connect();                     // 接続して返事を待つ
-mqtt.subscribe("tinymq/cmd", 1);
+mqtt.setClientId("tinymq-publish");   // ブローカーの中での名前。ほかと重ならないように
+mqtt.connect();
 
 // loop() の中
-mqtt.update();                      // 受信と keepalive。必ず呼ぶ
-mqtt.publish("tinymq/counter", text, 1);
+mqtt.update();                        // 必ず、何度も呼ぶ
+mqtt.publish("tinymq/count", text);
 ```
 
-`update()` を呼ばないと、受信もできず、keepalive が切れてブローカーに切断されます。`loop()` の中で `delay()` を長く入れないようにします。
+`update()` は、届いたものを受け取り、「まだつながっています」とブローカーに知らせる役です。呼ばれないと、しばらくしてブローカーに切られます。`loop()` の中で `delay(10000)` のように長く止めないでください。
 
-## 6. QoS、retain、will
+一緒に入っている `BoardNetwork.h` は、ネットワークにつなぐだけのファイルです。Wi-Fi と Ethernet の違いをここで吸収しています。
 
-| 機能 | 内容 |
-|---|---|
-| QoS 0 | 送りっぱなし。届かないこともある |
-| QoS 1 | 確認が来るまで送り直す。2 回届くことがある |
-| QoS 2 | ちょうど 1 回届ける。いちばん重い |
-| retain | ブローカーがそのトピックの最後の値を覚えておき、あとから購読したクライアントにもすぐ渡す |
-| will | クライアントが黙って消えたとき(電源断など)、ブローカーが代わりに出すメッセージ |
+## 6. ボードで受け取る
 
-`Esp32Client` は、接続すると `tinymq/status` に `online` を retain で出し、will に `offline` を登録しています。ボードの電源を抜くと、keepalive が切れたところで `mosquitto_sub` に `tinymq/status offline` が出ます。
-
-同じトピックに空のメッセージを retain で送ると、覚えている値が消えます。
+[`ClientSubscribe`](../examples/Client/ClientSubscribe/README.ja.md) を開き、同じように 3 行を替えて書き込みます。シリアルモニタ(115200 bps)に `subscribed` と出たら、PC から送ります。
 
 ```sh
-mosquitto_pub -h localhost -t tinymq/status -n -r
+mosquitto_pub -h localhost -t tinymq/hello -m world
+mosquitto_pub -h localhost -t tinymq/led -m on
 ```
 
-## 7. ESP32 をブローカーにする
+```
+subscribed
+tinymq/hello = world
+tinymq/led = on
+LED on
+```
 
-PC の代わりに、ESP32 をブローカーにします。[`Esp32Broker`](../examples/Esp32Broker/README.ja.md) を書き込むと、シリアルにアドレスが出ます。
+届いたときに動かしたいことは、`onMessage()` に渡した関数に書きます。
+
+```cpp
+static void onMessage(const tinymq::Message &m, void *)
+{
+    // m.topic がトピック、m.payload が中身、m.payloadLen がその長さ
+}
+```
+
+中身はバイト列で、文字列の終わりの印(NUL)は付いていません。必ず長さと一緒に使います。
+
+2 台あれば、1 台に `ClientPublish`、もう 1 台に `ClientSubscribe` を書き込んでみてください。`ClientSubscribe` は `tinymq/` の下を全部購読しているので、もう 1 台の数が表示されます。お互いのアドレスは、どちらのスケッチにも書いてありません。
+
+## 7. 困りごとから選ぶ機能
+
+ここまでで基本は終わりです。後は、必要になったものを 1 つずつ足します。
+
+| 困りごと | 使うもの | サンプル |
+|---|---|---|
+| 切れたら、そのまま止まってしまう | 自動でつなぎ直す | [`ClientReconnect`](../examples/Client/ClientReconnect/README.ja.md) |
+| たまに届かないと困る | **QoS** 1 / 2: 確認が来るまで送り直す | [`ClientQos`](../examples/Client/ClientQos/README.ja.md) |
+| 後からつないだ画面に、次の値が来るまで何も出ない | **retain**: 最後の値を覚えておく | [`ClientRetain`](../examples/Client/ClientRetain/README.ja.md) |
+| 機器が止まっても、誰も気づかない | **will**: 消えたらブローカーが知らせる | [`ClientWill`](../examples/Client/ClientWill/README.ja.md) |
+| 切れている間のメッセージも受け取りたい | **永続セッション**: 預かってもらう | [`ClientSession`](../examples/Client/ClientSession/README.ja.md) |
+| 知らない人につながれたくない | ユーザ名とパスワード | [`ClientAuth`](../examples/Client/ClientAuth/README.ja.md) |
+| 途中で読まれたくない | **TLS**: 暗号化 | [`ClientTls`](../examples/Client/ClientTls/README.ja.md) |
+| 単位などの情報や、期限を付けたい | MQTT 5.0 のプロパティ | [`ClientMqtt5`](../examples/Client/ClientMqtt5/README.ja.md) |
+| 同じ仕事を、何台かで手分けしたい | 5.0 の**共有購読**: `$share/組の名前/トピック` で購読する | [上級者ガイド](guide-advanced.ja.md#6-mqtt-50) |
+
+使わない機能のコードはスケッチに入らないので、「大きくなるから」と避ける必要はありません。
+
+## 8. ボードをブローカーにする
+
+PC を動かし続けたくないなら、ボードをブローカーにできます。[`BrokerBasic`](../examples/Broker/BrokerBasic/README.ja.md) の Wi-Fi の設定を替えて書き込むと、アドレスが出ます。
 
 ```
-TinyMQ Esp32Broker
+TinyMQ BrokerBasic
 Broker at 192.168.1.20
 ```
 
-PC の mosquitto は止めて、PC からはクライアントとしてつなぎます。
+`-h` にこのアドレスを付ければ、4 章と同じコマンドで使えます。
 
 ```sh
-mosquitto_sub -h 192.168.1.20 -t '#' -v
-mosquitto_pub -h 192.168.1.20 -t sensors/temperature -m 21.5
+mosquitto_sub -h 192.168.1.20 -t 'home/#' -v
+mosquitto_pub -h 192.168.1.20 -t home/living/temp -m 21.5
 ```
 
-`sensors/` の下に送ると、スケッチ自身も購読しているので、シリアルにも出ます。
+5 章と 6 章のサンプルの `kBroker` をこのアドレスに替えれば、PC なしで、ボードだけの仕組みになります。
 
-```
-client in:  mosquitto_pub_1234
-sensors/temperature = 21.5
-```
-
-5 の `Esp32Client` の `kBroker` をこのボードのアドレスにすれば、ボード同士でもつながります。
-
-### スケッチの中身
+中身は短いものです。
 
 ```cpp
-TinyMQBroker broker;
-TinyMQLwipListener tcp(1883);   // TCP の受け口
-WiFiUDP udp;
-TinyMQSnListener sn(udp);       // MQTT-SN の受け口(UDP)
+TinyMQBroker broker;           // ブローカー本体
+TinyMQLwipListener tcp(1883);  // クライアントの受け口
 
+// setup() の中
 broker.begin();
 tcp.begin();
-udp.begin(1884);
-broker.addListener(tcp);
-broker.addListener(sn);
-broker.onMessage(onMessage);    // スケッチの購読に届いたもの
-broker.subscribe("sensors/#");
+broker.addListener(tcp);       // 受け口を登録する
 
 // loop() の中
-broker.update();                // これだけ
+broker.update();
 ```
 
-ブローカーは、受け口(listener)を登録して使います。TCP の MQTT、UDP の MQTT-SN、上流へのブリッジは、どれも同じブローカーのトピックを共有します。
+既定では、同時に 8 台までつなげます。機能を足すときのサンプルです。
 
-## 8. 小さなマイコンを MQTT-SN でつなぐ
+| やりたいこと | サンプル |
+|---|---|
+| ブローカーのボード自身も、送ったり受け取ったりする | [`BrokerLocal`](../examples/Broker/BrokerLocal/README.ja.md) |
+| パスワードを付け、使えるトピックを決める | [`BrokerAuth`](../examples/Broker/BrokerAuth/README.ja.md) |
+| 再起動しても、retain などを忘れないようにする | [`BrokerPersist`](../examples/Broker/BrokerPersist/README.ja.md) |
+| 接続数やメモリの様子を見る | [`BrokerSys`](../examples/Broker/BrokerSys/README.ja.md) |
+| ほかのブローカーと、一部のトピックを共有する | [`BrokerBridge`](../examples/Broker/BrokerBridge/README.ja.md) |
 
-CH32V のように RAM の少ないマイコンでは、MQTT-SN のクライアント `TinyMQClientSn` を使います。[`Ch32SnSensor`](../examples/Ch32SnSensor/README.ja.md) の `kGateway` を 7 のボードのアドレスにして書き込みます。
+## 9. 小さな機器を参加させる(MQTT-SN)
+
+MQTT は TCP を使い、つないだままにします。メモリの少ないマイコンや、電池で動く機器には、これが重いことがあります。**MQTT-SN** は、そのための軽い仲間です。
+
+| | MQTT | MQTT-SN |
+|---|---|---|
+| 通信 | TCP。つないだまま | UDP。短いパケット |
+| トピック | 毎回、名前を送る | 番号で済む |
+| 接続 | 必要 | 送るだけなら、しなくてもよい |
+| つなぐ相手 | ブローカー | **ゲートウェイ**(MQTT に読み替える役) |
+
+TinyMQ のブローカーは、ゲートウェイも兼ねられます。
+
+1. 1 台目に [`BrokerSn`](../examples/Broker/BrokerSn/README.ja.md) を書き込み、アドレスを控える
+2. 2 台目の [`SnPublish`](../examples/MqttSn/SnPublish/README.ja.md) の `kGateway` を、そのアドレスに替えて書き込む
 
 ```cpp
 static const IPAddress kGateway(192, 168, 1, 20);
 ```
 
-`mosquitto_sub -h 192.168.1.20 -t '#' -v` の端末に、10 秒ごとに値が出ます。
+1 台目のシリアルに `sensors/temperature = 21.5` と出ます。PC の `mosquitto_sub -h 192.168.1.20 -t '#' -v` にも、ふつうの MQTT のメッセージとして届きます。
 
-```
-sensors/uptime 10
-sensors/uptime 20
-```
+接続して受け取るなら [`SnSubscribe`](../examples/MqttSn/SnSubscribe/README.ja.md)、眠りながら使うなら [`SnSleep`](../examples/MqttSn/SnSleep/README.ja.md) を見てください。
 
-PC から LED を点けます。
+## 10. 安全のために
 
-```sh
-mosquitto_pub -h 192.168.1.20 -t cmd/led -m on
-```
+ここまでの例は、試すために、誰でもつなげて、中身も暗号化されない形にしてあります。使い続けるときは、次のことをしてください。
 
-### 接続しないで送る(QoS −1)
+- ブローカーを、インターネットから直接つなげる場所に置かない
+- ユーザ名とパスワードを付ける(mosquitto の設定か、[`BrokerAuth`](../examples/Broker/BrokerAuth/README.ja.md))
+- パスワードは、そのままの文字で流れます。信用できないネットワークを通るなら、[`ClientTls`](../examples/Client/ClientTls/README.ja.md) で暗号化する
+- TinyMQ のブローカーは TLS を受け付けず、MQTT-SN には暗号もパスワードもありません。閉じたネットワークか、[TinyWG](https://github.com/tanakamasayuki/TinyWG) の WireGuard のトンネルの中で使う
 
-MQTT-SN には、接続しないで送れる QoS −1 があります。トピックは、ゲートウェイと前もって決めておいた ID(事前定義トピック)か、2 文字の短い名前で指定します。`Esp32Broker` は ID 1 を `sensors/temperature` にしています。
+## 11. うまくいかないとき
 
-```cpp
-sn.setGateway(kGateway, 1884);
-sn.publishPredefined(1, "21.5");   // 接続しなくてよい
-```
-
-送るだけの機器なら、これだけで足ります。`-DTINYMQ_SN_CLIENT_LEVEL=0` でビルドすると、ほかの機能が入らず Flash 1 KB ほどになります。
-
-## 9. 安全のために
-
-- ここまでの設定は、誰でも接続できる状態です。実際に使うときは、ブローカーに認証(`broker.onAuthenticate()`)と認可(`broker.onAuthorize()`)を付けてください。[上級者ガイド](guide-advanced.ja.md) §9
-- MQTT-SN には暗号も認証もありません。閉じたネットワークで使うか、[TinyWG](https://github.com/tanakamasayuki/TinyWG) の WireGuard のトンネルの中で使ってください
-- TCP のクライアントで暗号化するには、`WiFiClient` の代わりに `WiFiClientSecure` を渡し、ブローカーの証明書を設定します
-
-## 10. うまくいかないとき
+最初に、PC で `mosquitto_sub -h <ブローカー> -t '#' -v` を動かし、実際に何が流れているかを見ます。送る側と受け取る側の、どちらの問題かがわかります。
 
 | 症状 | 見るところ |
 |---|---|
-| `connect failed, reason 0x80` | ブローカーのアドレスとポート、PC のファイアウォール、mosquitto が全アドレスで待っているか(`listener 1883`) |
-| `connect failed, reason 0x87` | ブローカーが認証を求めている(`allow_anonymous`、ユーザ名とパスワード) |
-| `connect failed, reason 0x85` | Client ID が空、または受け付けられない |
-| つながるがすぐ切れる | `loop()` で `update()` を呼んでいるか。`delay()` が長すぎないか。同じ Client ID の機器がほかにないか(後からつないだ方が残る) |
-| 届かない | トピックのつづり、購読のワイルドカード。`mosquitto_sub -t '#' -v` で実際に流れているものを見る |
-| 大きなメッセージだけ届かない | クライアントの受信バッファ(`TINYMQ_MAX_PACKET`、既定 1024 バイト)より大きいものは捨てる |
-| MQTT-SN がつながらない | ゲートウェイのアドレスとポート(1884)、ブローカー側で `udp.begin(1884)` と `addListener(sn)` をしているか |
+| `Address:` の後に何も出ない | Wi-Fi の名前とパスワード。ESP32(無印)、ESP32-S3、Pico W は 2.4 GHz の Wi-Fi だけにつながる。Ethernet ならケーブル |
+| `not connected, reason 0x80` | ブローカーのアドレス。PC のファイアウォールが 1883 番を止めていないか。設定ファイルに `listener 1883` があるか |
+| `not connected, reason 0x86` / `0x87` | ユーザ名とパスワード |
+| `not connected, reason 0x85` | Client ID が空か、受け付けてもらえない |
+| つながるが、すぐ切れるのを繰り返す | 同じ Client ID の機器がもう 1 台ないか。`loop()` で `update()` を呼んでいるか |
+| 送っているのに届かない | トピックのつづり、大文字と小文字、先頭の `/` |
+| つなぎ直した後、届かなくなる | 購読を `setup()` ではなく `onConnect()` の中でしているか |
+| 長いメッセージだけ届かない | 受信バッファ(既定 1024 バイト)より大きいものは捨てる。`TINYMQ_MAX_PACKET` を大きくする |
+| MQTT-SN が届かない | `kGateway` のアドレス。相手が `BrokerSn` か(`BrokerBasic` は MQTT-SN を受け付けない) |
 
-`lastReason()` の値の意味は [API リファレンス](api.ja.md#理由コード)にあります。
+理由の番号の一覧は [API リファレンス](api.ja.md#理由コード)にあります。
+
+## 次に読むもの
+
+- [サンプル一覧](../examples/README.ja.md): 機能から探す
+- [上級者ガイド](guide-advanced.ja.md): メモリの調整、受け口の選び方、MQTT 5.0、ブリッジ
+- [API リファレンス](api.ja.md): すべてのクラスとメソッド

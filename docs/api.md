@@ -284,7 +284,7 @@ struct FileSource : tinymq::StateSource {
 };
 ```
 
-Example: [`Esp32Persist`](../examples/Esp32Persist/README.md).
+Example: [`BrokerPersist`](../examples/Broker/BrokerPersist/README.md).
 
 ## Reason codes
 

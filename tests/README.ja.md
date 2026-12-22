@@ -36,7 +36,7 @@ tests/tools/fetch_mosquitto.sh
 | `bridge_interop/` | `TinyMQBridge` を 2 本(5.0 と 3.1.1)つないだブローカーを、PC の mosquitto へブリッジ。ブリッジ前の retain を上流へ送ること、out / in / both の転送とプレフィックスの付け替え、QoS の上限、5.0 のプロパティの中継、both でループしないこと、上流が落ちている間の破棄、同じポートで戻った上流への再接続(購読と retain のやり直し) | host / esp32 / esp32s3 / esp32p4 / picow |
 | `broker_conformance/` | Eclipse paho.mqtt.testing の相互接続試験スイート(3.1.1 と 5.0)を `TinyMQBroker` に当てる。外部のコードを実行するので、`tools/fetch_paho_testing.sh` で取得し、`TINYMQ_RUN_PAHO_TESTING=1` を付けたときだけ動く。**まだ通しで実行していない** | host / esp32 / esp32s3 / esp32p4 / picow |
 | `bench_broker/` | ブローカーの計測。PC の paho-mqtt から、受け口ごとに往復の遅延(QoS 0 / 1)、1 対 1 の連続送信、1 対 4 の配送。`BENCH <名前> <値> <単位>` で出し、junit の property にも残す。QoS 1 が欠けたときだけ失敗 | host / esp32 / esp32s3 / esp32p4 / picow |
-| `example_*/` | サンプルを実機で動かす。`tools/sync_examples.py` がサンプルを写し、設定だけを `.env` からのマクロにする(`TEST_WIFI_SSID` / `TEST_WIFI_PASSWORD`、`TEST_HOST_IP`: ボードから見た PC)。どの試験も、まず写しが最新かを確かめる。`Esp32Broker`(TCP と MQTT-SN の QoS -1 がスケッチに届く)、`Esp32Client` と `Esp32Bridge`(PC の 1883 番の mosquitto)、`Esp32Persist`(retain がリセット後も残る)、`Ch32SnSensor`(PC の UDP 1884 番に置いた台本のゲートウェイ) | esp32 / esp32s3、ch32v307 |
+| `examples/*/` | すべてのサンプル(証明書付きのサーバーが要る `ClientTls` を除く)を、PC と実機で動かす。`tools/sync_examples.py` がサンプルを写し、設定だけを `.env` からのマクロにする(`TEST_WIFI_SSID` / `TEST_WIFI_PASSWORD`、`TEST_HOST_IP`: ボードから見た PC)。サンプル自身の `sketch.yaml` と `BoardNetwork.h` もこれが書く。どの試験も、まず写しが最新かを確かめ、次にそのサンプルが見せる 1 つのことを確かめる。相手は PC の上の、1883 番の mosquitto か、UDP 1884 番に置いた台本の MQTT-SN ゲートウェイ。サンプルは試験のあとも動き続け、PC の 1883 番へつなぎ直すので、別のボードの試験に混ざる。最後に `smoke` を書き込んで止める(例: `pytest examples smoke --profile esp32`)。`BrokerBridge` は両方のブローカーが 1883 番を使うので、`host` では飛ばす | host、esp32、esp32s3、esp32p4、picow、ch32v307(クライアントと MQTT-SN クライアントのサンプル) |
 | `pool/` | メッセージプールの確保・解放・結合・枯渇・アライメント、2 万回のランダムな確保と解放、参照カウント付きメッセージ | 同上 |
 
 ## 実機で動かす
@@ -49,7 +49,7 @@ uv run --env-file .env pytest broker_interop client_interop sn_client_interop --
 uv run --env-file .env pytest --profiles=all -rs     # host とつないだすべてのボード
 ```
 
-`client_interop` / `broker_interop` / `sn_client_interop` は host とネットワークのあるボードで同じシナリオを流します。esp32 / esp32s3 / picow は Wi-Fi、esp32p4 と ch32v307big は有線 LAN(DHCP)でつなぎます(`board_net.h`)。ch32v307big は CH32V307 の Flash / RAM を 192K / 128K にした設定で、まだ公開されていないコアを使います。`tools/setup_ch32_dev_core.sh` を実行し、pytest を `ARDUINO_DIRECTORIES_USER=$PWD/.tools/ch32-dev` を付けて動かします。このスケッチブックでビルドすると `TINYMQ_PRESET_SMALL` が付き、ブローカーは lwIP の受け口だけで受けます(`NetworkClient` は接続ごとに TCP の窓の分のバッファを持ち、8 本分は入らないため)。`client_interop`、`sn_client_interop`、`broker_interop` が通ります(コア 00a3210d 以降。それより前は lwIP が小さい設定で、127.0.0.1 へも届かない)。スケッチはネットワークにつないで `READY <IP>` を出し、テストはそれを見て相手を決めます。
+`client_interop` / `broker_interop` / `sn_client_interop` は host とネットワークのあるボードで同じシナリオを流します。esp32 / esp32s3 / picow は Wi-Fi、esp32p4 と ch32v307 / ch32v203rb は有線 LAN(DHCP)でつなぎます(`board_net.h`)。CH32V のコアは公開版の 0.36.0 です。ch32v307 は Flash / RAM を 192K / 128K に割り当てた設定で、コアが最初の起動でオプションバイトに書き込みます。ch32v307 では、`broker_interop` のブローカーは lwIP の受け口だけで受けます(`NetworkClient` は接続ごとに TCP の窓の分のバッファを持ち、8 本分は入らないため)。ch32v203rb は RAM が 64 KB でブローカーが入らないので、`client_interop` だけを流します。スケッチはネットワークにつないで `READY <IP>` を出し、テストはそれを見て相手を決めます。
 
 - `broker_interop`: ボードがブローカー(TCP 1883、MQTT-SN 1884)。PC の paho-mqtt / 生ソケット / MQTT-SN ピアがボードの IP へつなぐ
 - `client_interop`: PC の mosquitto と偽ブローカーが全アドレスで待ち、ボードが PC のアドレス(ボードへの経路から求める)へつなぐ

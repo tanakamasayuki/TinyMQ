@@ -6,7 +6,11 @@
 // (CH32V307 with Ethernet). The number of connections and the largest packet
 // stay the same; fewer sessions, subscriptions and retained messages, and
 // shorter queues. Any setting below can still be given with -D.
-#ifdef TINYMQ_PRESET_SMALL
+// It is the default on CH32V; -DTINYMQ_PRESET_SMALL=0 turns it off there.
+#if !defined(TINYMQ_PRESET_SMALL) && defined(ARDUINO_ARCH_CH32RV)
+#define TINYMQ_PRESET_SMALL 1
+#endif
+#if defined(TINYMQ_PRESET_SMALL) && TINYMQ_PRESET_SMALL + 0
 #ifndef TINYMQ_BROKER_MAX_SESSIONS
 #define TINYMQ_BROKER_MAX_SESSIONS 8
 #endif

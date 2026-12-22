@@ -62,15 +62,20 @@ SPEC §7 の順に進める。
   - [x] 上流が落ちている間の QoS 1 / 2 を預かり、戻ったら順に送る(`TINYMQ_BRIDGE_QUEUE_BYTES`)
 - [ ] Phase 8: lwIP の受け口、永続化のフック
   - [x] 永続化: `saveState()` / `loadState()`(保存先は `StateSink` / `StateSource` でスケッチが選ぶ)、retain の変化のコールバック、`end()`
-  - [x] LittleFS に保存するサンプル(`Esp32Persist`)
+  - [x] LittleFS に保存するサンプル(今は `BrokerPersist`)
   - [x] lwIP の受け口(`TinyMQLwipListener`)。コールバックは受信を溜めるだけ、ブローカーは `loop()` から lwIP のロックの下で動く。`writable()` は送信バッファの空き。ESP32 / ESP32-S3 の実機で TCP と 5.0 のシナリオが通過、Pico W と CH32V307 はビルドのみ
 - [ ] 既定値と設定のプリセットを実測で決める
 
 ## ドキュメント
 
-- [x] README、初心者ガイド、上級者ガイド、API リファレンス(日英)、サンプル 6 本(日英の README)、`keywords.txt`
-- [x] サンプルの実機での確認(`tests/example_*`、設定は `.env`。ESP32-S3 で Esp32Broker / Esp32Client / Esp32Persist / Esp32Bridge、CH32V307 で Ch32SnSensor。2026-10-31)。PicoWBroker はボードがないので未確認
-  - 見つけたこと: Esp32Client と Ch32SnSensor は再接続のあと購読し直していなかった(直した)。ESP32-S3(d0cf1359101c)は書き込み直後にスケッチが動いていないことがあり、試験の最初に RTS でリセットする
+- [x] README、初心者ガイド、上級者ガイド、API リファレンス(日英)、`keywords.txt`
+- [x] サンプルを機能別の 21 本に作り直した(`examples/Client`、`Broker`、`MqttSn`。2026-12-22)。以前の機種別の 6 本は、2026-10-31 に ESP32-S3 と CH32V307 の実機で確認していた
+  - [x] `host` での確認(`tests/examples/*`)。`BrokerBridge` は `host` では飛ばし、`ClientTls` は試験がない
+  - [x] CH32V307(3-2、コア 0.36.0、RAM 128K)で 18 本(2026-12-22)。`BrokerPersist`、`BrokerTcpServer`、`ClientTls` は対象外
+  - [x] ESP32(1-2)で 20 本(2026-12-22)。`ClientReconnect` と `ClientWill` は 1 回目だけボードから PC への通信が途切れて失敗し、やり直しは 3 回とも通った
+  - 実機は ESP32 と CH32V307 の 2 台に絞る。ほかのボードはビルドの確認だけ(2026-12-22 に決定)
+  - 注意: arduino-cli 1.6.0 は、ポートを調べる段階で固まることがある(シリアルのポートが 6 個以上ある機械で、まれに)。書き込みの前なので、自分の arduino-cli を止めてやり直せばよい。一度だけ、続けて 3 本のビルドで TinyMQ がコンパイルされずリンクに失敗したが、やり直すと通った(原因不明)
+- [x] README と初心者ガイドを「メッセージキューとは何か」から書き直した(2026-12-22)
 - [x] `tests/README` の英語版
 
 ## 未決定(TBD)

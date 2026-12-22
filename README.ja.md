@@ -2,25 +2,44 @@
 
 [English](README.md)
 
-Arduino 向けの、コアに依存しない MQTT ライブラリです。**クライアントとブローカーの両方**を含み、使う側だけがリンクされます。
+Arduino のボードで **MQTT** を使うためのライブラリです。MQTT は、機器どうしが短いメッセージをやり取りするための、軽い約束ごと(プロトコル)です。
 
-- `TinyMQClient`: 任意の Arduino `Client` の上で動く MQTT 3.1.1 / 5.0 クライアント。`WiFiClientSecure` を渡せば TLS も使えます
-- `TinyMQBroker`: MQTT 3.1.1 / 3.1 / 5.0 のブローカー。QoS 0 / 1 / 2、retain、will、永続セッション、共有購読、認証・認可のコールバック、スケッチ自身の publish / subscribe
-- `TinyMQSnListener`: ブローカーに組み込む MQTT-SN 1.2 のゲートウェイ。TCP が重い小さなチップは UDP で参加し、TCP のクライアントと同じトピック空間でやり取りします
-- `TinyMQClientSn`: 任意の Arduino `UDP` の上で動く MQTT-SN 1.2 クライアント。QoS −1 の送信だけなら Flash 1 KB ほど
-- `TinyMQBridge`: ブローカーから上流のブローカーへのブリッジ(mosquitto の bridge 相当)
-- プロトコルの処理(`tinymq::` の名前空間)は lwIP にも Arduino API にも依存しません。mosquitto と paho-mqtt を相手に自動テストしています
+送る側は「居間の温度」のような**トピック**(宛名)を付けて送るだけ、受け取る側は、ほしいトピックを登録しておくだけです。間に立つ**ブローカー**が、登録した相手みんなに配ります。相手の住所も、相手が何台いるかも、知らなくて済みます。
 
-使いみちの例:
+```
+温度計のボード ──「home/living/temp」21.5 ──▶ ブローカー ──▶ スマホ
+                                                    ├──▶ 記録用の PC
+                                                    └──▶ エアコンのボード
+```
 
-- **ふつうの MQTT クライアントとして**: ESP32 などから、クラウドや LAN のブローカーへ
-- **ボードをブローカーにする**: ESP32 / Pico W を LAN のブローカーにし、PC・スマホ・ほかのボードが TCP で、小さな MCU(CH32V など)が UDP の MQTT-SN でつながる
-- **現場のゲートウェイ**: ボードのブローカーに集め、必要なトピックだけ上流のブローカーへブリッジする
-- **TinyWG と組み合わせる**: MQTT-SN には暗号も認証もないので、[TinyWG](https://github.com/tanakamasayuki/TinyWG) のトンネルの中で使う
+TinyMQ には、送る・受け取る側(**クライアント**)と、配る側(**ブローカー**)の両方が入っています。PC やクラウドのブローカーにつなぐことも、ボード自身をブローカーにして、LAN の中だけで完結させることもできます。
+
+**初めての方は [初心者ガイド](docs/guide-beginner.ja.md) からどうぞ。** 「メッセージキューとは何か」「何ができるのか」から順に説明し、ボードがなくても PC だけで試せます。
+
+## どれを使うか
+
+| やりたいこと | 使うもの | 最初のサンプル |
+|---|---|---|
+| ブローカーに値を送る、指示を受け取る | `TinyMQClient` | [`ClientPublish`](examples/Client/ClientPublish/README.ja.md)、[`ClientSubscribe`](examples/Client/ClientSubscribe/README.ja.md) |
+| ボードをブローカーにする | `TinyMQBroker` | [`BrokerBasic`](examples/Broker/BrokerBasic/README.ja.md) |
+| ボードのブローカーを、上流のブローカーにつなぐ | `TinyMQBridge` | [`BrokerBridge`](examples/Broker/BrokerBridge/README.ja.md) |
+| TCP が重い小さな機器から、UDP で送る(MQTT-SN) | `TinyMQClientSn` | [`SnPublish`](examples/MqttSn/SnPublish/README.ja.md) |
+| その MQTT-SN の機器を、ボードのブローカーで受け入れる | `TinyMQSnListener` | [`BrokerSn`](examples/Broker/BrokerSn/README.ja.md) |
+
+## 特徴
+
+- **クライアント**: MQTT 3.1.1 / 5.0。Arduino の `Client` の上で動くので、Wi-Fi でも Ethernet でも使えます。TLS 対応の `Client` を渡せば暗号化もできます
+- **ブローカー**: MQTT 3.1 / 3.1.1 / 5.0。QoS 0 / 1 / 2、retain、will、永続セッション、共有購読、認証と認可、`$SYS`、保存と復元。スケッチ自身も publish / subscribe できます
+- **MQTT-SN 1.2**: ゲートウェイはブローカーに組み込みで、TCP のクライアントと同じトピックでやり取りします
+- **使う機能の分だけ**: `#include` は 1 つですが、使わないクラスや機能のコードはリンクされません([フットプリント](#フットプリント同じ機能のスケッチに-tinymq-を足した分))
+- **持ち運べる**: プロトコルの処理(`tinymq::` の名前空間)は、lwIP にも Arduino API にも依存しません。mosquitto と paho-mqtt を相手に自動テストしています
+
+MQTT-SN には暗号も認証もありません。離れた場所をつなぐときは、[TinyWG](https://github.com/tanakamasayuki/TinyWG) のようなトンネルの中で使います。
 
 ## ドキュメント
 
-- [初心者ガイド](docs/guide-beginner.ja.md): ESP32 をクライアントにするところから、ボードをブローカーにして小さなチップを MQTT-SN でつなぐところまで
+- [初心者ガイド](docs/guide-beginner.ja.md): メッセージキューとは何か、何ができるのかから、PC だけでの体験、ボードでの送受信、ボードをブローカーにするところまで
+- [サンプル一覧](examples/README.ja.md): 機能ごとの短いスケッチと、それぞれの説明
 - [上級者ガイド](docs/guide-advanced.ja.md): 構成、メモリと設定、受け口の選び方、QoS とセッション、MQTT 5.0、MQTT-SN、ブリッジ、永続化、認証と認可、実行モデル
 - [API リファレンス](docs/api.ja.md): すべての公開クラスとメソッド
 - [仕様書](SPEC.ja.md): 設計と計測値
@@ -28,14 +47,13 @@ Arduino 向けの、コアに依存しない MQTT ライブラリです。**ク�
 
 ## サンプル
 
-| サンプル | 内容 |
-|---|---|
-| [`Esp32Client`](examples/Esp32Client/README.ja.md) | ブローカーに接続し、5 秒ごとに publish、コマンドを subscribe |
-| [`Esp32Broker`](examples/Esp32Broker/README.ja.md) | ESP32 をブローカーにする。TCP(lwIP)と MQTT-SN のゲートウェイ、スケッチ自身の購読 |
-| [`Esp32Bridge`](examples/Esp32Bridge/README.ja.md) | ローカルのブローカーから上流のブローカーへ、トピックを付け替えてブリッジ |
-| [`Esp32Persist`](examples/Esp32Persist/README.ja.md) | retain と永続セッションを LittleFS に保存し、再起動しても引き継ぐ |
-| [`PicoWBroker`](examples/PicoWBroker/README.ja.md) | Pico W を Arduino の `WiFiServer` で受けるブローカーにする |
-| [`Ch32SnSensor`](examples/Ch32SnSensor/README.ja.md) | Ethernet 付き CH32V から MQTT-SN で値を送り、コマンドを受ける |
+1 つの機能につき 1 つのサンプルがあり、機種別には分かれていません。どれにも、仕組みと試し方を書いた README が付いています。
+
+- **Client**: 送る、受け取る、つなぎ直す、QoS、retain、will、セッション、認証、TLS、MQTT 5.0
+- **Broker**: 基本、スケッチ自身の送受信、認証と認可、`$SYS`、保存、ブリッジ、MQTT-SN、lwIP のないネットワーク
+- **MqttSn**: 接続せずに送る、送受信、スリープ
+
+[サンプル一覧](examples/README.ja.md)から選んでください。
 
 ## 対応状況
 
@@ -43,21 +61,26 @@ Arduino 向けの、コアに依存しない MQTT ライブラリです。**ク�
 |---|---|---|---|---|
 | ESP32 / ESP32-S3 (arduino-esp32 3.3) | ○ | ○(`TinyMQLwipListener` / `TinyMQTcpListener`) | ゲートウェイ / クライアント | 実機で確認(Wi-Fi 越しの相互接続試験すべて) |
 | RP2040 / RP2350 (arduino-pico 6.3、Pico W / Pico 2 W) | ○ | ○(FreeRTOS モードは `TinyMQLwipListener` 未対応) | ゲートウェイ / クライアント | ビルドのみ |
-| CH32V (ArduinoCore-CH32RV 0.4、Network ライブラリ) | ○ | ○(設定で小さくして) | 主にクライアント | ビルドのみ |
+| CH32V307 (ArduinoCore-CH32RV 0.36、Ethernet、RAM 128 KB の割り当て) | ○ | ○(`TinyMQLwipListener`、小さめの既定値) | ゲートウェイ / クライアント | 実機で確認(Ethernet 越しの相互接続試験とサンプル) |
 | lang-ship:host(PC 上のテスト用) | ○ | ○(`TinyMQTcpListener`) | ゲートウェイ / クライアント | mosquitto / paho-mqtt と相互接続テスト済み |
 
 `Client` / `UDP` を持つコアなら、クライアントは原則どこでも動きます(W5500 などの Ethernet ライブラリを含む)。
 
 ### フットプリント(同じ機能のスケッチに TinyMQ を足した分)
 
-| | Flash | RAM(静的) |
-|---|---|---|
-| ESP32 `TinyMQClient`(既定の設定) | +11.9 KB | +4.9 KB |
-| ESP32 ブローカー(TCP + MQTT-SN、既定の設定) | +32 KB | +48 KB |
-| CH32V307 `TinyMQClientSn` 段階 0(QoS −1 の送信のみ) | +1.0 KB | +0.4 KB |
-| CH32V307 `TinyMQClientSn` 段階 2(全部) | +6.0 KB | +1.2 KB |
+| | ESP32 Flash | ESP32 RAM | CH32V307 Flash | CH32V307 RAM |
+|---|---|---|---|---|
+| `TinyMQClient` | +8.6 | +4.6 | +8.4 | +4.6 |
+| `TinyMQClient`、MQTT 5.0 を使う | +10.3 | +4.6 | +9.8 | +4.6 |
+| `TinyMQBroker`(TCP のみ) | +22.0 | +37.3 | +17.5 | +21.7 |
+| `TinyMQBroker` + `TinyMQSnListener` | +36.5 | +47.4 | +27.9 | +28.9 |
+| `TinyMQBroker` + `TinyMQBridge` | +31.1 | +44.4 | +26.2 | +28.8 |
+| `TinyMQClientSn`(接続して送受信) | +7.8 | +1.2 | +4.5 | +1.2 |
+| `TinyMQClientSn`(QoS −1 の送信のみ) | +4.6 | +1.2 | +1.0 | +1.2 |
 
-ブローカーの RAM は、ほぼ接続ごとの受信バッファ(既定 8 × 1 KB)、セッションごとの送信キュー、メッセージプール(既定 16 KB)です。CH32V307 で接続 4、プール 4 KB などに縮めたブローカーは Flash 59 KB / RAM 47 KB(lwIP の約 37 KB を含む)で動く大きさです。動的確保はしません(プールを `begin()` で 1 回だけ確保する設定もあります)。
+既定の設定、KB 単位、RAM は静的な分です(ESP32 はコア 3.3.13、CH32V307 はコア 0.36.0。CH32V の既定値は小さめ)。`python3 tests/tools/size_report.py` で測り直せます。
+
+ブローカーの RAM は、ほぼ接続ごとの受信バッファ(既定 8 × 1 KB)、セッションごとの送信キュー、メッセージプール(既定 16 KB)です。動的確保はしません(プールを `begin()` で 1 回だけ確保する設定もあります)。
 
 ## 使い方(クライアント)
 

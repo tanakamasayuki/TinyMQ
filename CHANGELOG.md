@@ -1,14 +1,20 @@
 # Changelog / 変更履歴
 
 ## Unreleased
-- (EN) Examples: Esp32Client and Ch32SnSensor subscribe again after a reconnect (they lost their subscription before). The examples run on boards in tests/example_*, with settings from tests/.env.
-- (JA) サンプル: Esp32Client と Ch32SnSensor が再接続のあとも購読し直す(以前は購読が消えていた)。サンプルを tests/example_* で実機で動かす(設定は tests/.env から)。
+- (EN) Examples are now one per feature instead of one per board: 21 short sketches in examples/Client, examples/Broker and examples/MqttSn that run unchanged on several boards, each with a README in English and Japanese. They replace the six board-specific examples and are tested on the PC and on boards (tests/examples).
+- (JA) サンプルを機種別から機能別にした: examples/Client、examples/Broker、examples/MqttSn の短いスケッチ 21 本が、複数の機種で同じまま動く。それぞれに日英の README がある。機種別の 6 本は置き換えた。PC と実機で試験する(tests/examples)。
+- (EN) MQTT 5.0 in TinyMQClient, enhanced authentication (client and broker) and $SYS are linked only into sketches that turn them on: on the ESP32 an MQTT 3.1.1 client takes 8,800 bytes of flash instead of 11,168. A client without onAuth() now ends the connection when the server sends AUTH.
+- (JA) TinyMQClient の MQTT 5.0、拡張認証(クライアントとブローカー)、$SYS は、使うスケッチにだけリンクされる。ESP32 の MQTT 3.1.1 クライアントの Flash は 11,168 から 8,800 バイトになった。onAuth() のないクライアントは、サーバーから AUTH が来たら接続を終える。
+- (EN) The README and the beginner's guide explain MQTT from the start: what a message queue is, what it is good for, and a trial on a PC alone.
+- (JA) README と初心者ガイドを、メッセージキューとは何か、何ができるのかから始め、PC だけでも試せる形に書き直した。
+- (EN) tests/tools/size_report.py shows the flash and RAM each feature costs.
+- (JA) tests/tools/size_report.py で、機能ごとの Flash と RAM の増分が分かる。
 - (EN) MQTT-SN gateway: Forwarder Encapsulation (each Wireless Node Id behind a forwarder is a client of its own) and a source filter callback (setSourceFilter()).
 - (JA) MQTT-SN ゲートウェイ: Forwarder Encapsulation(フォワーダーの後ろのノード ID ごとに別のクライアント)と送信元のフィルター(setSourceFilter())。
 - (EN) MQTT 5.0 enhanced authentication (AUTH) with re-authentication: TinyMQBroker::onEnhancedAuth() and TinyMQClient::onAuth() / reauthenticate(), one callback per step.
 - (JA) MQTT 5.0 の拡張認証(AUTH)と再認証: TinyMQBroker::onEnhancedAuth() と TinyMQClient::onAuth() / reauthenticate()。1 往復ごとのコールバック。
-- (EN) TINYMQ_PRESET_SMALL: smaller defaults for the broker and the MQTT-SN gateway on boards with little RAM beside the network stack.
-- (JA) TINYMQ_PRESET_SMALL: ネットワークのスタックの横で RAM が少ないボード向けに、ブローカーと MQTT-SN ゲートウェイの既定値を小さくする。
+- (EN) TINYMQ_PRESET_SMALL: smaller defaults for the broker and the MQTT-SN gateway on boards with little RAM beside the network stack; the default on CH32V.
+- (JA) TINYMQ_PRESET_SMALL: ネットワークのスタックの横で RAM が少ないボード向けに、ブローカーと MQTT-SN ゲートウェイの既定値を小さくする。CH32V では既定。
 - (EN) TinyMQLwipListener works on cores built without lwIP's core lock (ESP32-P4): its lwIP calls run in lwIP's thread, and the broker runs outside the lock everywhere.
 - (JA) TinyMQLwipListener が lwIP のコアロックなしでビルドされたコア(ESP32-P4)で動く: lwIP の呼び出しは lwIP のスレッドで行い、ブローカーはどの環境でもロックの外で動く。
 - (EN) TinyMQLwipListener: acknowledges at once (no delayed-ACK stalls with Nagle senders), respects the send queue's segment limit, and batches tcp_output() per update.
@@ -17,8 +23,8 @@
 - (JA) TinyMQBridge が、上流が落ちている間の QoS 1 / 2 を預かり、戻ったら順に送る。
 - (EN) $SYS/broker/... topics (setSysInterval(), off by default) and message counters in the broker.
 - (JA) ブローカーの $SYS/broker/... トピック(setSysInterval()、既定は出さない)とメッセージの数。
-- (EN) README, beginner's and advanced guides, API reference (English and Japanese), six examples with READMEs, keywords.txt.
-- (JA) README、初心者ガイド、上級者ガイド、API リファレンス(日英)、README 付きのサンプル 6 本、keywords.txt。
+- (EN) README, beginner's and advanced guides, API reference (English and Japanese), keywords.txt.
+- (JA) README、初心者ガイド、上級者ガイド、API リファレンス(日英)、keywords.txt。
 - (EN) Specification (SPEC.md) and project skeleton.
 - (JA) 仕様書(SPEC.ja.md)とプロジェクトの雛形。
 - (EN) Protocol core: MQTT 3.1 / 3.1.1 / 5.0 packet codec, topic matching, message pool.

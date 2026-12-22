@@ -81,7 +81,8 @@ static IPAddress networkIP()
 }
 
 // Startup: give a USB serial bridge time to settle, join the network and
-// print "READY <ip>" (the test waits for it).
+// print "READY <ip>" until the test answers with a byte: a serial monitor may
+// attach only after the first line has gone.
 static bool networkReady()
 {
 #ifdef BOARD_NET_REAL
@@ -91,7 +92,11 @@ static bool networkReady()
 #endif
     if (!networkUp())
         return false;
-    Serial.print("READY ");
-    Serial.println(networkIP());
+    for (int i = 0; i < 60 && !Serial.available(); ++i) {
+        Serial.print("READY ");
+        Serial.println(networkIP());
+        for (int k = 0; k < 20 && !Serial.available(); ++k)
+            delay(100);
+    }
     return true;
 }

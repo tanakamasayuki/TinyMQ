@@ -70,9 +70,9 @@ Arduino 側のクラスは、`tinymq::` のエンジンと Arduino の `Client` 
 | `TINYMQ_BRIDGE_QUEUE_BYTES` | 2048 | 上流が落ちている間に預かる QoS 1 / 2 の領域(0: 預からない) |
 | `TINYMQ_BRIDGE_MAX_QUEUED` | 16 | その件数 |
 
-**プリセット**: `-DTINYMQ_PRESET_SMALL` を付けると、ネットワークのスタックで RAM が残りにくいボード(Ethernet の CH32V307 など)向けに、既定値をまとめて小さくします。接続数と最大のパケットは変えず、セッション 8、購読 32、retain 16、配送待ち 16、受信中の QoS 2 を 8、プール 8192、MQTT-SN のクライアント 4、登録 32、その領域 2048 にします。個々の値はこれまでどおり `-D` で上書きできます。CH32V307(Flash / RAM 192K / 128K)では、ブローカーが 37.7 KB から 21.8 KB に、ゲートウェイが 10.2 KB から 7.3 KB になります。
+**プリセット**: `-DTINYMQ_PRESET_SMALL` を付けると、ネットワークのスタックで RAM が残りにくいボード(Ethernet の CH32V307 など)向けに、既定値をまとめて小さくします。CH32V では、付けなくてもこの設定になります(`-DTINYMQ_PRESET_SMALL=0` で解除)。接続数と最大のパケットは変えず、セッション 8、購読 32、retain 16、配送待ち 16、受信中の QoS 2 を 8、プール 8192、MQTT-SN のクライアント 4、登録 32、その領域 2048 にします。個々の値はこれまでどおり `-D` で上書きできます。CH32V307(Flash / RAM 192K / 128K)では、ブローカーが 37.7 KB から 21.8 KB に、ゲートウェイが 10.2 KB から 7.3 KB になります。
 
-Arduino IDE は `-D` を渡す場所がありません。arduino-cli なら `--build-property "compiler.cpp.extra_flags=-DTINYMQ_BROKER_MAX_CLIENTS=4"`、PlatformIO なら `build_flags` で渡します。ライブラリ全体に効くので、スケッチの中の `#define` では変わりません。
+ESP32 と CH32V(コア 0.36)では、スケッチのフォルダに `build_opt.h` というファイルを置き、`-DTINYMQ_BROKER_MAX_CLIENTS=4` のような行を書けば、Arduino IDE でも渡せます。arduino-cli なら、どのコアでも `--build-property "compiler.cpp.extra_flags=-DTINYMQ_BROKER_MAX_CLIENTS=4"`、PlatformIO なら `build_flags` で渡します。ライブラリ全体に効くので、スケッチの中の `#define` では変わりません。
 
 ### 見積もり
 
@@ -267,7 +267,7 @@ broker.onEnhancedAuth(onEnhancedAuth);
 
 - 送信中だった QoS 1 / 2 は、読み戻したあと最初から送り直します。QoS 1 は重複がありえます。QoS 2 の受信中の状態と、遅延中の will は保存しません
 - 保存のきっかけには `onRetainedChange()` が使えます。セッションの変化(購読、キュー)は頻繁なので、時間を決めて保存するのが現実的です
-- Flash に保存するときは、新しいファイルに書いてから入れ替えると、保存中のリセットでも前の状態が残ります([`Esp32Persist`](../examples/Esp32Persist/README.ja.md))
+- Flash に保存するときは、新しいファイルに書いてから入れ替えると、保存中のリセットでも前の状態が残ります([`BrokerPersist`](../examples/Broker/BrokerPersist/README.ja.md))
 
 ## 11. 診断
 

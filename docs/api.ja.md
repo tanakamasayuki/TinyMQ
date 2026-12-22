@@ -284,7 +284,7 @@ struct FileSource : tinymq::StateSource {
 };
 ```
 
-例は [`Esp32Persist`](../examples/Esp32Persist/README.ja.md)。
+例は [`BrokerPersist`](../examples/Broker/BrokerPersist/README.ja.md)。
 
 ## 理由コード
 
