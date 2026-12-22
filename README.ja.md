@@ -61,7 +61,7 @@ MQTT-SN には暗号も認証もありません。離れた場所をつなぐと
 |---|---|---|---|---|
 | ESP32 / ESP32-S3 (arduino-esp32 3.3) | ○ | ○(`TinyMQLwipListener` / `TinyMQTcpListener`) | ゲートウェイ / クライアント | 実機で確認(Wi-Fi 越しの相互接続試験すべて) |
 | RP2040 / RP2350 (arduino-pico 6.3、Pico W / Pico 2 W) | ○ | ○(FreeRTOS モードは `TinyMQLwipListener` 未対応) | ゲートウェイ / クライアント | ビルドのみ |
-| CH32V307 (ArduinoCore-CH32RV 0.36、Ethernet、RAM 128 KB の割り当て) | ○ | ○(`TinyMQLwipListener`、小さめの既定値) | ゲートウェイ / クライアント | 実機で確認(Ethernet 越しの相互接続試験とサンプル) |
+| CH32V307 (ArduinoCore-CH32RV 0.37、Ethernet、RAM 128 KB の割り当て) | ○ | ○(`TinyMQLwipListener`、小さめの既定値) | ゲートウェイ / クライアント | 実機で確認(Ethernet 越しの相互接続試験とサンプル) |
 | lang-ship:host(PC 上のテスト用) | ○ | ○(`TinyMQTcpListener`) | ゲートウェイ / クライアント | mosquitto / paho-mqtt と相互接続テスト済み |
 
 `Client` / `UDP` を持つコアなら、クライアントは原則どこでも動きます(W5500 などの Ethernet ライブラリを含む)。
@@ -78,7 +78,7 @@ MQTT-SN には暗号も認証もありません。離れた場所をつなぐと
 | `TinyMQClientSn`(接続して送受信) | +7.8 | +1.2 | +4.5 | +1.2 |
 | `TinyMQClientSn`(QoS −1 の送信のみ) | +4.6 | +1.2 | +1.0 | +1.2 |
 
-既定の設定、KB 単位、RAM は静的な分です(ESP32 はコア 3.3.13、CH32V307 はコア 0.36.0。CH32V の既定値は小さめ)。`python3 tests/tools/size_report.py` で測り直せます。
+既定の設定、KB 単位、RAM は静的な分です(ESP32 はコア 3.3.13、CH32V307 はコア 0.37.0。CH32V の既定値は小さめ)。`python3 tests/tools/size_report.py` で測り直せます。
 
 ブローカーの RAM は、ほぼ接続ごとの受信バッファ(既定 8 × 1 KB)、セッションごとの送信キュー、メッセージプール(既定 16 KB)です。動的確保はしません(プールを `begin()` で 1 回だけ確保する設定もあります)。
 

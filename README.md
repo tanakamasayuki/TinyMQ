@@ -61,7 +61,7 @@ Pick one from the [list of examples](examples/README.md).
 |---|---|---|---|---|
 | ESP32 / ESP32-S3 (arduino-esp32 3.3) | yes | yes (`TinyMQLwipListener` / `TinyMQTcpListener`) | gateway / client | on board (all interop tests over Wi-Fi) |
 | RP2040 / RP2350 (arduino-pico 6.3, Pico W / Pico 2 W) | yes | yes (no `TinyMQLwipListener` in FreeRTOS mode) | gateway / client | build only |
-| CH32V307 (ArduinoCore-CH32RV 0.36, Ethernet, RAM split at 128 KB) | yes | yes (`TinyMQLwipListener`, smaller defaults) | gateway / client | on board (interop tests and examples over Ethernet) |
+| CH32V307 (ArduinoCore-CH32RV 0.37, Ethernet, RAM split at 128 KB) | yes | yes (`TinyMQLwipListener`, smaller defaults) | gateway / client | on board (interop tests and examples over Ethernet) |
 | lang-ship:host (tests on a PC) | yes | yes (`TinyMQTcpListener`) | gateway / client | interop-tested against mosquitto / paho-mqtt |
 
 On any core with `Client` / `UDP`, the client should run as a rule (Ethernet libraries such as W5500 included).
@@ -78,7 +78,7 @@ On any core with `Client` / `UDP`, the client should run as a rule (Ethernet lib
 | `TinyMQClientSn` (connected, both ways) | +7.8 | +1.2 | +4.5 | +1.2 |
 | `TinyMQClientSn` (QoS −1 send only) | +4.6 | +1.2 | +1.0 | +1.2 |
 
-Default configuration, in KB; RAM is the static part (ESP32 with core 3.3.13, CH32V307 with core 0.36.0, whose defaults are smaller). `python3 tests/tools/size_report.py` measures it again.
+Default configuration, in KB; RAM is the static part (ESP32 with core 3.3.13, CH32V307 with core 0.37.0, whose defaults are smaller). `python3 tests/tools/size_report.py` measures it again.
 
 The broker's RAM is mostly the receive buffer per connection (default 8 × 1 KB), the send queue per session, and the message pool (default 16 KB). No dynamic allocation (one setting allocates the pool once in `begin()`).
 
