@@ -23,13 +23,13 @@ ROOT = Path(__file__).resolve().parents[2]
 PROFILES = {
     "esp32": ("esp32:esp32:esp32", "esp32:esp32 (3.3.13)",
               "https://espressif.github.io/arduino-esp32/package_esp32_index.json"),
-    "ch32v307": ("ch32-riscv-ug:ch32rv:CH32V307:part=CH32V307VCT6,ramsplit=192k_128k", "ch32-riscv-ug:ch32rv (0.36.0)",
+    "ch32v307": ("ch32-riscv-ug:ch32rv:CH32V307:part=CH32V307VCT6,ramsplit=192k_128k", "ch32-riscv-ug:ch32rv (0.37.0)",
                  "https://ch32-riscv-ug.github.io/ArduinoCore-CH32RV/package_ch32-riscv-ug_index.json"),
 }
 
 NET = {
     "esp32": '#include <WiFi.h>\nstatic void net() { WiFi.begin("ssid", "pass"); while (!WiFi.isConnected()) delay(10); }\n',
-    "ch32v307": "#include <Network.h>\nstatic void net() { ETH.begin(); while (!ETH.hasIP()) delay(10); }\n",
+    "ch32v307": "#include <ETH.h>\nstatic void net() { ETH.begin(); while (!ETH.hasIP()) delay(10); }\n",
 }
 
 INCLUDE = "#include <TinyMQ.h>\n"

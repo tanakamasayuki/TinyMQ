@@ -6,10 +6,7 @@
 
 #include <Arduino.h>
 
-#if defined(ARDUINO_ARCH_CH32RV)
-#include <Network.h>
-#define BOARD_ETHERNET 1
-#elif defined(CONFIG_IDF_TARGET_ESP32P4)
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(ARDUINO_ARCH_CH32RV)
 #include <ETH.h>
 #define BOARD_ETHERNET 1
 #else

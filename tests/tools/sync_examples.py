@@ -31,7 +31,7 @@ NETWORK = EXAMPLES / "Client" / "ClientPublish" / "BoardNetwork.h"
 
 ESP32 = ("esp32:esp32 (3.3.13)", "https://espressif.github.io/arduino-esp32/package_esp32_index.json")
 PICO = ("rp2040:rp2040 (6.4.0)", "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json")
-CH32 = ("ch32-riscv-ug:ch32rv (0.36.0)", "https://ch32-riscv-ug.github.io/ArduinoCore-CH32RV/package_ch32-riscv-ug_index.json")
+CH32 = ("ch32-riscv-ug:ch32rv (0.37.0)", "https://ch32-riscv-ug.github.io/ArduinoCore-CH32RV/package_ch32-riscv-ug_index.json")
 HOST = ("lang-ship:host (1.7.1)", "https://tanakamasayuki.github.io/lang-ship-arduino-core/package_lang-ship_index.json")
 BOARDS = {
     "host": ("lang-ship:host:host", HOST),

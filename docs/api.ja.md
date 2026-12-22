@@ -172,7 +172,7 @@ TinyMQTcpListener<WiFiServer> listener(server);   // 第 2 引数で同時接続
 
 ## TinyMQLwipListener
 
-lwIP の raw API で TCP を受けます(ESP32、arduino-pico の非 FreeRTOS モード、CH32V の Network ライブラリ)。`TINYMQ_HAS_LWIP` が定義されるときだけ使えます。CH32V では先に `#include <Network.h>` が必要です。
+lwIP の raw API で TCP を受けます(ESP32、arduino-pico の非 FreeRTOS モード、CH32V の Network ライブラリ)。`TINYMQ_HAS_LWIP` が定義されるときだけ使えます。CH32V では先に `#include <ETH.h>`(または `<Network.h>`)が必要です。
 
 | メソッド | 内容 |
 |---|---|

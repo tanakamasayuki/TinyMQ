@@ -172,7 +172,7 @@ The sketch calls the server's `begin()`. Writes are left to the Client's `write(
 
 ## TinyMQLwipListener
 
-Accepts TCP on lwIP's raw API (ESP32, arduino-pico outside FreeRTOS mode, CH32V with the Network library). Available only when `TINYMQ_HAS_LWIP` is defined. On CH32V, `#include <Network.h>` must come first.
+Accepts TCP on lwIP's raw API (ESP32, arduino-pico outside FreeRTOS mode, CH32V with the Network library). Available only when `TINYMQ_HAS_LWIP` is defined. On CH32V, `#include <ETH.h>` (or `<Network.h>`) must come first.
 
 | Method | Description |
 |---|---|

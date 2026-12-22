@@ -9,7 +9,7 @@
 //   listener.begin();
 //   broker.addListener(listener);
 //
-// On CH32V, include <Network.h> before this (it brings lwIP into the build).
+// On CH32V, include <ETH.h> or <Network.h> before this (it brings lwIP into the build).
 //
 // lwIP's callbacks only queue what arrives; the broker runs from update()
 // in loop(). The listener's own lwIP calls are made under the lwIP lock

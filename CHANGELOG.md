@@ -1,6 +1,8 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) The examples join Ethernet through `<ETH.h>` on CH32V as on the ESP32-P4, and so need ArduinoCore-CH32RV 0.37.0 or later. The library itself still works with `<Network.h>`.
+- (JA) サンプルは CH32V でも ESP32-P4 と同じ `<ETH.h>` で Ethernet につなぐ。そのため ArduinoCore-CH32RV 0.37.0 以降が要る。ライブラリ自体は `<Network.h>` でも使える。
 - (EN) Examples are now one per feature instead of one per board: 21 short sketches in examples/Client, examples/Broker and examples/MqttSn that run unchanged on several boards, each with a README in English and Japanese. They replace the six board-specific examples and are tested on the PC and on boards (tests/examples).
 - (JA) サンプルを機種別から機能別にした: examples/Client、examples/Broker、examples/MqttSn の短いスケッチ 21 本が、複数の機種で同じまま動く。それぞれに日英の README がある。機種別の 6 本は置き換えた。PC と実機で試験する(tests/examples)。
 - (EN) MQTT 5.0 in TinyMQClient, enhanced authentication (client and broker) and $SYS are linked only into sketches that turn them on: on the ESP32 an MQTT 3.1.1 client takes 8,800 bytes of flash instead of 11,168. A client without onAuth() now ends the connection when the server sends AUTH.
